@@ -1,0 +1,6 @@
+{
+  "name": "Vision Park",
+  "description": "Өндөр зэрэглэлийн Vision Park төслийн танилцуулга — Үндсэн зураг, 3D архитектур, м.кв талбайн сонголт болон байршил.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
