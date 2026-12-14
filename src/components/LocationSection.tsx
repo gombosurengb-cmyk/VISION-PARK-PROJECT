@@ -11,13 +11,14 @@ import {
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
-import { LocateFixed, MapPin } from 'lucide-react';
+import { ExternalLink, LocateFixed, MapPin } from 'lucide-react';
 import { LOCATION_DIRECTIONS } from '../data/projectData';
 
 const GOOGLE_MAPS_API_KEY = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
-// Global neutral view before live Place.searchByText resolves
-const INITIAL_WORLD_CENTER = { lat: 22.54992, lng: 0 };
+// Coordinates resolved directly from user-provided link: https://maps.app.goo.gl/DX5CQku2UCQeUUQq8
+const SHARED_GOOGLE_MAPS_URL = 'https://maps.app.goo.gl/DX5CQku2UCQeUUQq8';
+const EXACT_SITE_COORDS = { lat: 47.9034, lng: 106.944604 };
 
 interface ResolvedPlace {
   name: string;
@@ -52,7 +53,12 @@ function VisionParkMapInner({
   const map = useMap();
   const placesLib = useMapsLibrary('places');
   const [markerRef, marker] = useAdvancedMarkerRef();
-  const [resolvedPlace, setResolvedPlace] = useState<ResolvedPlace | null>(null);
+  const [resolvedPlace, setResolvedPlace] = useState<ResolvedPlace>({
+    name: 'Vision Park',
+    address: 'БЗД, 26-р хороо · Үндэсний цэцэрлэгт хүрээлэн',
+    location: EXACT_SITE_COORDS,
+    attributions: [],
+  });
   const [infoOpen, setInfoOpen] = useState(true);
 
   const onPlaceResolvedRef = useRef(onPlaceResolved);
@@ -72,73 +78,53 @@ function VisionParkMapInner({
   useEffect(() => {
     if (!placesLib || !map) return;
 
-    const requestKey = 'bzd-26-national-garden-park';
+    const requestKey = 'vision-park-exact-47.9034-106.944604';
     if (lastFetchedKeyRef.current === requestKey) return;
 
     let cancelled = false;
 
     const runLookup = async () => {
       try {
-        const primaryResp = await placesLib.Place.searchByText({
-          textQuery: 'Үндэсний цэцэрлэгт хүрээлэн, БЗД 26 хороо, Улаанбаатар',
-          fields: ['displayName', 'location', 'formattedAddress'],
+        const resp = await placesLib.Place.searchByText({
+          textQuery: 'БЗД 26 хороо Үндэсний цэцэрлэгт хүрээлэн Улаанбаатар',
+          locationBias: EXACT_SITE_COORDS,
+          fields: ['displayName', 'formattedAddress'],
           language: 'mn',
           region: 'MN',
           maxResultCount: 1,
           internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
         });
 
-        let targetPlace = primaryResp.places?.[0];
-
-        if (!targetPlace?.location) {
-          const fallbackResp = await placesLib.Place.searchByText({
-            textQuery: 'National Garden Park Ulaanbaatar',
-            fields: ['displayName', 'location', 'formattedAddress'],
-            language: 'mn',
-            region: 'MN',
-            maxResultCount: 1,
-            internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
-          });
-          targetPlace = fallbackResp.places?.[0];
-        }
-
         if (cancelled) return;
         lastFetchedKeyRef.current = requestKey;
 
-        if (targetPlace?.location) {
-          const locLiteral = {
-            lat: targetPlace.location.lat(),
-            lng: targetPlace.location.lng(),
-          };
-          const attrList: string[] = [];
-          if (Array.isArray(targetPlace.attributions)) {
-            targetPlace.attributions.forEach((a: { provider?: string | null }) => {
-              if (a.provider) attrList.push(a.provider);
-            });
-          }
-
-          const info: ResolvedPlace = {
-            name: targetPlace.displayName || 'Vision Park',
-            address: targetPlace.formattedAddress || '',
-            location: locLiteral,
-            attributions: attrList,
-          };
-
-          setResolvedPlace(info);
-          onPlaceResolvedRef.current(info);
-          onLookupErrorRef.current(null);
-          map.panTo(locLiteral);
-          map.setZoom(15);
-        } else {
-          onLookupErrorRef.current('Байршлын мэдээлэл олдсонгүй.');
+        const targetPlace = resp.places?.[0];
+        const attrList: string[] = [];
+        if (targetPlace && Array.isArray(targetPlace.attributions)) {
+          targetPlace.attributions.forEach((a: { provider?: string | null }) => {
+            if (a.provider) attrList.push(a.provider);
+          });
         }
+
+        const info: ResolvedPlace = {
+          name: 'Vision Park',
+          address:
+            targetPlace?.formattedAddress ||
+            'БЗД, 26-р хороо · Үндэсний цэцэрлэгт хүрээлэн',
+          location: EXACT_SITE_COORDS,
+          attributions: attrList,
+        };
+
+        setResolvedPlace(info);
+        onPlaceResolvedRef.current(info);
+        onLookupErrorRef.current(null);
       } catch (err) {
         if (cancelled) return;
         lastFetchedKeyRef.current = requestKey;
         if (isQuotaError(err)) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+          onLookupErrorRef.current('Газрын зургийн байршил ачаалахад алдаа гарлаа.');
         }
-        onLookupErrorRef.current('Газрын зургийн байршил ачаалахад алдаа гарлаа.');
       }
     };
 
@@ -154,16 +140,14 @@ function VisionParkMapInner({
   }, [placesLib, map]);
 
   useEffect(() => {
-    if (recenterSignal > 0 && map && resolvedPlace) {
-      map.panTo(resolvedPlace.location);
-      map.setZoom(15);
+    if (recenterSignal > 0 && map) {
+      map.panTo(EXACT_SITE_COORDS);
+      map.setZoom(16);
       setInfoOpen(true);
     }
-  }, [recenterSignal, map, resolvedPlace]);
+  }, [recenterSignal, map]);
 
   const handleCloseInfo = useCallback(() => setInfoOpen(false), []);
-
-  if (!resolvedPlace) return null;
 
   return (
     <>
@@ -182,10 +166,10 @@ function VisionParkMapInner({
       </AdvancedMarker>
 
       {infoOpen && marker && (
-        <InfoWindow anchor={marker} onCloseClick={handleCloseInfo} maxWidth={260}>
+        <InfoWindow anchor={marker} onCloseClick={handleCloseInfo} maxWidth={270}>
           <div className="p-1 text-[#0B0D0E]">
             <p className="text-xs font-semibold tracking-wide text-[#8A6D3F] mb-0.5">
-              Vision Park · БЗД, 26-р хороо
+              БЗД, 26-р хороо
             </p>
             <p className="text-sm font-semibold text-[#0B0D0E]">
               {resolvedPlace.name}
@@ -195,6 +179,15 @@ function VisionParkMapInner({
                 {resolvedPlace.address}
               </p>
             )}
+            <a
+              href={SHARED_GOOGLE_MAPS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#8A6D3F] hover:text-[#0B0D0E] underline"
+            >
+              <span>Google Maps дээр нээх</span>
+              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+            </a>
             {resolvedPlace.attributions.length > 0 && (
               <p className="text-[10px] text-[#0B0D0E]/55 mt-1.5">
                 {resolvedPlace.attributions.join(' · ')}
@@ -318,17 +311,15 @@ export default function LocationSection() {
                   </button>
                 </div>
 
-                {resolvedPlace && (
-                  <button
-                    type="button"
-                    onClick={() => setRecenterSignal((s) => s + 1)}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0B0D0E]/65 border border-white/12 text-xs font-medium text-[#F3F1EC]/85 hover:text-[#F3F1EC] hover:border-[#C8A977]/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    title="Байршил дээр төвлөрүүлэх"
-                  >
-                    <LocateFixed className="w-3.5 h-3.5 text-[#C8A977]" aria-hidden="true" />
-                    <span>Төвлөрүүлэх</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setRecenterSignal((s) => s + 1)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0B0D0E]/65 border border-white/12 text-xs font-medium text-[#F3F1EC]/85 hover:text-[#F3F1EC] hover:border-[#C8A977]/60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  title="Байршил дээр төвлөрүүлэх"
+                >
+                  <LocateFixed className="w-3.5 h-3.5 text-[#C8A977]" aria-hidden="true" />
+                  <span>Төвлөрүүлэх</span>
+                </button>
               </div>
             </div>
 
@@ -349,8 +340,8 @@ export default function LocationSection() {
                   <MapStatusOverlay />
                   <GoogleMap
                     mapId="DEMO_MAP_ID"
-                    defaultCenter={INITIAL_WORLD_CENTER}
-                    defaultZoom={3}
+                    defaultCenter={EXACT_SITE_COORDS}
+                    defaultZoom={16}
                     colorScheme="DARK"
                     gestureHandling="cooperative"
                     disableDefaultUI={true}
